@@ -31,6 +31,15 @@ static void blood(int ped, const char* pack) {
     native("APPLY_PED_DAMAGE_PACK", ped, P(pack), F(1.0f), F(1.0f), 0, 0, 0, 4);
 }
 
+// semburan darah dari leher (nama efek diambil dari mod Decapitation)
+static void spray(int ped) {
+    uint64_t out[8];
+    uint64_t a[16] = {P("ent_sht_blood"), (uint64_t)ped,
+                      0, 0, 0, 0, 0, 0, 39317, F(1.5f), 0, 0, 0};
+    native("USE_PARTICLE_FX_ASSET", P("core"), 0, 0, 0, 0, 0, 0, 1);
+    call("START_PARTICLE_FX_NON_LOOPED_ON_PED_BONE", a, 13, out);
+}
+
 extern "C" void luvhub_plugin_tick() {
     static int ped = 0, hp = 0;
     static uint64_t target, bone;
@@ -45,6 +54,12 @@ extern "C" void luvhub_plugin_tick() {
                            0, 255, 0, 255};
         uint64_t out[8];
         call("DRAW_RECT", dot, 8, out);
+    }
+
+    static int gush = 0, gushPed = 0;
+    native("REQUEST_NAMED_PTFX_ASSET", P("core"), 0, 0, 0, 0, 0, 0, 1);
+    if (gush > 0 && native("DOES_ENTITY_EXIST", gushPed, 0, 0, 0, 0, 0, 0, 1)) {
+        if (gush-- % 6 == 0) spray(gushPed);
     }
 
     target = 0;
@@ -72,6 +87,13 @@ extern "C" void luvhub_plugin_tick() {
     if (b == 31086 || b == 39317) {  // kepala / leher
         int gun = native("GET_HASH_KEY", P("WEAPON_PISTOL"), 0, 0, 0, 0, 0, 0, 1);
         native("EXPLODE_PED_HEAD", ped, gun, 0, 0, 0, 0, 0, 2);
+        // eksperimen: coba sembunyikan model kepala (0) dan rambut (2)
+        native("CLEAR_ALL_PED_PROPS", ped, 0, 0, 0, 0, 0, 0, 1);
+        native("SET_PED_COMPONENT_VARIATION", ped, 0, (uint64_t)-1, 0, 0, 0, 0, 5);
+        native("SET_PED_COMPONENT_VARIATION", ped, 2, (uint64_t)-1, 0, 0, 0, 0, 5);
+        blood(ped, "Explosion_Med");
+        gush = 90;
+        gushPed = ped;
     } else if (b == 18905 || b == 57005 || b == 28252 || b == 61163 ||
                b == 40269 || b == 45509) {  // tangan
         native("SET_PED_DROPS_WEAPON", ped, 0, 0, 0, 0, 0, 0, 1);
