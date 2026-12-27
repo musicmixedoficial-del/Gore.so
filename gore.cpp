@@ -1,4 +1,4 @@
-// Gore v0.1 - signature SDK ditebak dari analisis NPC_Handcuff.so
+// Gore v0.2 DEBUG - signature SDK ditebak dari analisis NPC_Handcuff.so
 #include <dlfcn.h>
 #include <stdint.h>
 #include <string.h>
@@ -24,28 +24,41 @@ extern "C" int luvhub_plugin_init() {
     call = (CallFn)dlsym(h, "luvhub_call_native_name");
     notify = (NotifyFn)dlsym(h, "luvhub_notify");
     if (!call) return 0;
-    if (notify) notify("Gore v0.1 dimuat");
+    if (notify) notify("Gore v0.2 DEBUG dimuat");
     return 1;
 }
 
+static void say(const char* t) { if (notify) notify(t); }
+
 extern "C" void luvhub_plugin_tick() {
-    static int last = 0;
+    static unsigned n = 0;
+    static int last = 0, hp = 0;
     if (!call) return;
-    int player = native("PLAYER_ID");
+    if (++n % 600 == 1) {
+        uint64_t arg[8] = {0}, out[8] = {0};
+        say(call("PLAYER_ID", arg, 0, out) ? "DEBUG: tick + native OK"
+                                           : "DEBUG: native GAGAL");
+    }
     static uint64_t target;
     target = 0;
     if (!native("GET_ENTITY_PLAYER_IS_FREE_AIMING_AT",
-                player, P(&target), 0, 0, 0, 0, 0, 2)) return;
+                native("PLAYER_ID"), P(&target), 0, 0, 0, 0, 0, 2)) return;
     int ped = (int)target;
-    if (!ped || ped == last) return;
-    if (!native("IS_ENTITY_A_PED", ped, 0, 0, 0, 0, 0, 0, 1)) return;
-    if (!native("HAS_ENTITY_BEEN_DAMAGED_BY_ANY_PED",
-                ped, 0, 0, 0, 0, 0, 0, 1)) return;
-    last = ped;
-    native("APPLY_PED_DAMAGE_PACK",
-           ped, P("BigHitByVehicle"), F(0.0f), F(1.0f), 0, 0, 0, 4);
-    native("SET_PED_TO_RAGDOLL", ped, 3000, 3000, 0, 0, 0, 0, 7);
-    if (notify) notify("Kena!");
+    if (!ped || !native("IS_ENTITY_A_PED", ped, 0, 0, 0, 0, 0, 0, 1)) return;
+    int now = native("GET_ENTITY_HEALTH", ped, 0, 0, 0, 0, 0, 0, 1);
+    if (ped != last) {
+        last = ped;
+        hp = now;
+        say("DEBUG: NPC kebidik");
+        return;
+    }
+    if (now < hp) {
+        say("Kena!");
+        native("APPLY_PED_DAMAGE_PACK",
+               ped, P("BigHitByVehicle"), F(0.0f), F(1.0f), 0, 0, 0, 4);
+        native("SET_PED_TO_RAGDOLL", ped, 3000, 3000, 0, 0, 0, 0, 7);
+    }
+    hp = now;
 }
 
 extern "C" void luvhub_plugin_unload() {
