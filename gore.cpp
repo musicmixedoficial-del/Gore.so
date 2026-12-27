@@ -24,59 +24,66 @@ extern "C" int luvhub_plugin_init() {
     call = (CallFn)dlsym(h, "luvhub_call_native_name");
     notify = (NotifyFn)dlsym(h, "luvhub_notify");
     if (!call) return 0;
-    if (notify) notify("Gore v0.3 dimuat");
     return 1;
 }
 
-static void say(const char* t) { if (notify) notify(t); }
-
-static void draw(const char* t) {
-    uint64_t out[8];
-    auto run = [&](const char* name, const char* old, uint64_t a, uint64_t b, int c) {
-        uint64_t args[8] = {a, b, 0, 0, 0, 0, 0, 0};
-        if (!call(name, args, c, out) && old) call(old, args, c, out);
-    };
-    run("SET_TEXT_SCALE", nullptr, F(0.0f), F(0.6f), 2);
-    uint64_t col[8] = {255, 255, 0, 255};
-    call("SET_TEXT_COLOUR", col, 4, out);
-    run("BEGIN_TEXT_COMMAND_DISPLAY_TEXT", "_SET_TEXT_ENTRY", P("STRING"), 0, 1);
-    run("ADD_TEXT_COMPONENT_SUBSTRING_PLAYER_NAME", "_ADD_TEXT_COMPONENT_STRING", P(t), 0, 1);
-    run("END_TEXT_COMMAND_DISPLAY_TEXT", "_DRAW_TEXT", F(0.3f), F(0.1f), 2);
+static void blood(int ped, const char* pack) {
+    native("APPLY_PED_DAMAGE_PACK", ped, P(pack), F(1.0f), F(1.0f), 0, 0, 0, 4);
 }
 
 extern "C" void luvhub_plugin_tick() {
-    static const char* status = "GORE v0.3 AKTIF";
-    static unsigned n = 0;
-    static int last = 0, hp = 0;
+    static int ped = 0, hp = 0;
+    static uint64_t target, bone;
     if (!call) return;
-    if (++n % 600 == 1) {
-        uint64_t arg[8] = {0}, out[8] = {0};
-        say(call("PLAYER_ID", arg, 0, out) ? "DEBUG: tick + native OK"
-                                           : "DEBUG: native GAGAL");
+
+    // titik hijau tanda plugin aktif, hilang setelah 2 menit
+    static int start = 0;
+    int t_now = native("GET_GAME_TIMER");
+    if (!start) start = t_now;
+    if (t_now - start < 120000) {
+        uint64_t dot[8] = {F(0.3f), F(0.08f), F(0.008f), F(0.0173f),
+                           0, 255, 0, 255};
+        uint64_t out[8];
+        call("DRAW_RECT", dot, 8, out);
     }
-    draw(status);
-    static uint64_t target;
+
     target = 0;
-    if (!native("GET_ENTITY_PLAYER_IS_FREE_AIMING_AT",
-                native("PLAYER_ID"), P(&target), 0, 0, 0, 0, 0, 2)) return;
-    int ped = (int)target;
-    if (!ped || !native("IS_ENTITY_A_PED", ped, 0, 0, 0, 0, 0, 0, 1)) return;
+    if (native("GET_ENTITY_PLAYER_IS_FREE_AIMING_AT",
+               native("PLAYER_ID"), P(&target), 0, 0, 0, 0, 0, 2)) {
+        int t = (int)target;
+        if (t && t != ped && native("IS_ENTITY_A_PED", t, 0, 0, 0, 0, 0, 0, 1)) {
+            ped = t;
+            hp = native("GET_ENTITY_HEALTH", ped, 0, 0, 0, 0, 0, 0, 1);
+            return;
+        }
+    }
+    // NPC terakhir tetap dipantau, biar tembakan mematikan tetap kedeteksi
+    if (!ped || !native("DOES_ENTITY_EXIST", ped, 0, 0, 0, 0, 0, 0, 1)) return;
     int now = native("GET_ENTITY_HEALTH", ped, 0, 0, 0, 0, 0, 0, 1);
-    if (ped != last) {
-        last = ped;
-        hp = now;
-        status = "GORE: NPC kebidik";
-        say("DEBUG: NPC kebidik");
-        return;
-    }
-    if (now < hp) {
-        status = "GORE: KENA!";
-        say("Kena!");
-        native("APPLY_PED_DAMAGE_PACK",
-               ped, P("BigHitByVehicle"), F(0.0f), F(1.0f), 0, 0, 0, 4);
-        native("SET_PED_TO_RAGDOLL", ped, 3000, 3000, 0, 0, 0, 0, 7);
-    }
+    if (now >= hp) { hp = now; return; }
     hp = now;
+
+    bone = 0;
+    native("GET_PED_LAST_DAMAGE_BONE", ped, P(&bone), 0, 0, 0, 0, 0, 2);
+    int b = (int)bone;
+    blood(ped, "BigHitByVehicle");
+    blood(ped, "SCR_Torture");
+
+    if (b == 31086 || b == 39317) {  // kepala / leher
+        int gun = native("GET_HASH_KEY", P("WEAPON_PISTOL"), 0, 0, 0, 0, 0, 0, 1);
+        native("EXPLODE_PED_HEAD", ped, gun, 0, 0, 0, 0, 0, 2);
+    } else if (b == 18905 || b == 57005 || b == 28252 || b == 61163 ||
+               b == 40269 || b == 45509) {  // tangan
+        native("SET_PED_DROPS_WEAPON", ped, 0, 0, 0, 0, 0, 0, 1);
+        native("SET_PED_TO_RAGDOLL", ped, 2000, 2000, 0, 0, 0, 0, 7);
+    } else if (b == 58271 || b == 63931 || b == 14201 || b == 51826 ||
+               b == 36864 || b == 52301) {  // kaki
+        native("SET_PED_TO_RAGDOLL", ped, 8000, 8000, 0, 0, 0, 0, 7);
+    } else {  // badan
+        blood(ped, "Explosion_Med");
+        native("SET_PED_TO_RAGDOLL", ped, 4000, 4000, 0, 0, 0, 0, 7);
+    }
+    native("CLEAR_PED_LAST_DAMAGE_BONE", ped, 0, 0, 0, 0, 0, 0, 1);
 }
 
 extern "C" void luvhub_plugin_unload() {
